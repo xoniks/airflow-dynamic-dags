@@ -1,0 +1,156 @@
+# Sales Pipeline Processing Configuration
+name: sales_pipeline_etl
+version: 3.0.0
+description: Process sales data from multiple sources and generate analytics reports
+
+# Data Sources
+data_sources:
+  - name: salesforce_crm
+    type: api
+    endpoint: "https://company.salesforce.com/services/data/v58.0/"
+    objects: ['Account', 'Opportunity', 'Lead', 'Contact', 'Task']
+    credentials: "${SALESFORCE_CREDENTIALS}"
+    
+  - name: payment_processor
+    type: database
+    connection: "payments_db"
+    tables: ['transactions', 'refunds', 'disputes']
+    
+  - name: ecommerce_platform
+    type: api
+    endpoint: "https://api.shopify.com/admin/api/2023-10/"
+    resources: ['orders', 'customers', 'products']
+    credentials: "${SHOPIFY_API_KEY}"
+    
+  - name: marketing_qualified_leads
+    type: s3
+    bucket: "marketing-data"
+    prefix: "leads/qualified/"
+    format: "parquet"
+
+# Pipeline Configuration
+pipeline:
+  name: "daily_sales_etl"
+  description: "Extract, transform, and load daily sales data"
+  
+  extraction:
+    incremental: true
+    lookback_days: 1
+    batch_size: 5000
+    parallel_jobs: 3
+    
+  transformation:
+    deduplicate_leads: true
+    currency_normalization: "USD"
+    timezone: "UTC"
+    
+    revenue_attribution:
+      model: "first_touch"
+      lookback_window_days: 30
+      
+    lead_scoring:
+      enabled: true
+      features: ['company_size', 'industry', 'engagement_score', 'budget']
+      model_version: "v2.1"
+
+# Business Rules
+business_rules:
+  opportunity_stages:
+    - name: "qualification"
+      probability: 10
+    - name: "needs_analysis" 
+      probability: 25
+    - name: "proposal"
+      probability: 65
+    - name: "negotiation"
+      probability: 80
+    - name: "closed_won"
+      probability: 100
+    - name: "closed_lost"
+      probability: 0
+      
+  data_quality:
+    required_fields: ['account_id', 'amount', 'close_date', 'stage']
+    amount_validation:
+      min: 100
+      max: 1000000
+    date_validation:
+      max_future_days: 365
+
+# Analytics Configuration
+analytics:
+  metrics:
+    - name: "monthly_recurring_revenue"
+      calculation: "sum(amount) where opportunity_type = 'subscription'"
+      
+    - name: "average_deal_size"
+      calculation: "avg(amount) where stage = 'closed_won'"
+      
+    - name: "sales_cycle_length"
+      calculation: "avg(close_date - created_date) where stage = 'closed_won'"
+      
+    - name: "win_rate"
+      calculation: "(count(closed_won) / count(total_opportunities)) * 100"
+      
+  reports:
+    - name: "sales_performance_dashboard"
+      frequency: "daily"
+      recipients: ["sales-team@company.com", "management@company.com"]
+      
+    - name: "revenue_forecast"
+      frequency: "weekly"
+      recipients: ["finance@company.com", "exec-team@company.com"]
+
+# Data Quality Monitoring
+data_quality:
+  validations:
+    - rule: "opportunity_amount_not_null"
+      query: "SELECT COUNT(*) FROM opportunities WHERE amount IS NULL"
+      threshold: 0
+      
+    - rule: "valid_close_dates"
+      query: "SELECT COUNT(*) FROM opportunities WHERE close_date < created_date"
+      threshold: 0
+      
+    - rule: "duplicate_opportunities"
+      query: "SELECT COUNT(*) FROM (SELECT sfdc_id, COUNT(*) as cnt FROM opportunities GROUP BY sfdc_id HAVING cnt > 1)"
+      threshold: 0
+
+# Output Configuration
+output:
+  data_warehouse:
+    destination: "snowflake://company.snowflakecomputing.com/SALES_DW"
+    tables:
+      - name: "dim_accounts"
+        type: "slowly_changing_dimension"
+        key: "account_id"
+        
+      - name: "fact_opportunities"
+        type: "fact_table"
+        partitions: ["created_date"]
+        
+      - name: "fact_transactions"
+        type: "fact_table"
+        partitions: ["transaction_date"]
+        
+  reporting:
+    dashboard_export:
+      format: "pdf"
+      destination: "s3://sales-reports/daily-exports/"
+      
+    metrics_export:
+      format: "csv"
+      destination: "s3://sales-metrics/exports/"
+      schedule: "0 9 * * *"  # 9 AM daily
+      
+# Alerting
+alerts:
+  - name: "revenue_drop_alert"
+    condition: "daily_revenue < (7_day_avg * 0.8)"
+    severity: "warning"
+    channels: ["slack", "email"]
+    
+  - name: "pipeline_stall_alert"
+    condition: "opportunities_in_negotiation > 14_days"
+    severity: "info"
+    channels: ["slack"]

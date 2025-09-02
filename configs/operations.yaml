@@ -1,0 +1,111 @@
+# Operations Reporting Configuration
+name: operations_daily_report
+version: 1.5.0
+description: Generate daily operations dashboard and performance metrics
+
+# Data Sources
+data_sources:
+  - name: production_metrics
+    type: database
+    connection: "prod_monitoring_db"
+    tables: 
+      - "system_performance"
+      - "error_logs"
+      - "resource_usage"
+      
+  - name: customer_support
+    type: database
+    connection: "support_db"
+    tables:
+      - "tickets"
+      - "response_times"
+      - "satisfaction_scores"
+      
+  - name: infrastructure_monitoring
+    type: api
+    endpoint: "https://api.newrelic.com/v2/applications/{app_id}/metrics/data.json"
+    metrics: ['response_time', 'throughput', 'error_rate', 'apdex']
+
+# Report Configuration
+reports:
+  - name: "system_health_dashboard"
+    description: "Overall system health and performance"
+    schedule: "daily"
+    recipients: ["ops-team@company.com", "engineering@company.com"]
+    
+  - name: "customer_support_summary"
+    description: "Daily customer support metrics"
+    schedule: "daily"
+    recipients: ["support-team@company.com", "management@company.com"]
+
+# Metrics to Track
+metrics:
+  system_performance:
+    - name: "average_response_time"
+      threshold: 200  # milliseconds
+      alert_if: "greater_than"
+    - name: "error_rate_percentage" 
+      threshold: 0.5  # percentage
+      alert_if: "greater_than"
+    - name: "cpu_utilization"
+      threshold: 80   # percentage
+      alert_if: "greater_than"
+      
+  customer_support:
+    - name: "avg_first_response_time"
+      threshold: 4    # hours
+      alert_if: "greater_than"
+    - name: "ticket_resolution_rate"
+      threshold: 85   # percentage
+      alert_if: "less_than"
+    - name: "customer_satisfaction_score"
+      threshold: 4.0  # out of 5
+      alert_if: "less_than"
+
+# Processing Configuration
+processing:
+  lookback_hours: 24
+  aggregation_window: "1h"
+  data_retention_days: 90
+  parallel_workers: 4
+  
+# Alerting Rules
+alerting:
+  critical_thresholds:
+    - metric: "system_down"
+      condition: "error_rate > 5"
+      urgency: "critical"
+      escalation_minutes: 5
+      
+    - metric: "high_response_time"
+      condition: "avg_response_time > 500"
+      urgency: "warning"
+      escalation_minutes: 15
+      
+  notification_channels:
+    - type: "pagerduty"
+      service_key: "${PAGERDUTY_SERVICE_KEY}"
+      severity_mapping:
+        critical: "critical"
+        warning: "warning"
+        
+    - type: "slack"
+      webhook_url: "${SLACK_OPS_WEBHOOK}"
+      channel: "#ops-alerts"
+
+# Output Configuration  
+output:
+  dashboard:
+    format: "html"
+    destination: "s3://ops-reports/daily-dashboards/"
+    template: "operations_dashboard.html"
+    
+  metrics_export:
+    format: "json"
+    destination: "s3://ops-metrics/daily-exports/"
+    compression: "gzip"
+    
+  alerts_log:
+    format: "parquet"
+    destination: "s3://ops-logs/alerts/"
+    partitions: ["date", "severity"]

@@ -1,0 +1,67 @@
+# Marketing Campaign Analytics Configuration
+name: marketing_campaign_analytics
+version: 2.1.0
+description: Process marketing campaign data and generate performance reports
+
+# Data Sources
+data_sources:
+  - name: google_ads
+    type: api
+    endpoint: "https://googleads.googleapis.com/v14/customers/{customer_id}/googleAds:search"
+    metrics: ['impressions', 'clicks', 'cost', 'conversions']
+  
+  - name: facebook_ads  
+    type: api
+    endpoint: "https://graph.facebook.com/v18.0/{ad_account_id}/insights"
+    metrics: ['impressions', 'clicks', 'spend', 'actions']
+    
+  - name: email_campaigns
+    type: database
+    connection: "marketing_db"
+    table: "email_metrics"
+    
+# Campaign Configuration
+campaigns:
+  - id: "summer_2024"
+    name: "Summer Product Launch"
+    channels: ["google_ads", "facebook_ads", "email"]
+    budget: 50000
+    start_date: "2024-06-01"
+    end_date: "2024-08-31"
+    
+  - id: "back_to_school_2024"
+    name: "Back to School Campaign"
+    channels: ["google_ads", "email"]
+    budget: 25000
+    start_date: "2024-08-01"
+    end_date: "2024-09-15"
+
+# Processing Configuration
+processing:
+  batch_size: 1000
+  lookback_days: 30
+  aggregation_level: "daily"
+  
+# KPIs to Calculate
+kpis:
+  - name: "cost_per_acquisition"
+    formula: "total_cost / total_conversions"
+  - name: "return_on_ad_spend"
+    formula: "revenue / total_cost"
+  - name: "click_through_rate"
+    formula: "total_clicks / total_impressions"
+    
+# Output Configuration
+output:
+  format: "parquet"
+  destination: "s3://marketing-analytics/campaign-reports/"
+  partitions: ["campaign_id", "date"]
+  
+# Alerting
+alerts:
+  - condition: "cost_per_acquisition > 50"
+    channel: "slack"
+    message: "High CPA detected for campaign {campaign_id}"
+  - condition: "click_through_rate < 0.02"
+    channel: "email"
+    recipients: ["marketing-team@company.com"]
